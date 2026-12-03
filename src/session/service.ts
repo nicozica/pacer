@@ -302,8 +302,11 @@ function sameActivityTitle(left: string | null | undefined, right: string): bool
 
 /**
  * Matches a completed run to an active planned workout without persisting a
- * pairing. A direct Intervals pairing is authoritative; the null-pair fallback
- * requires one active plan, one completed run on that date, and the exact title.
+ * pairing. A direct Intervals pairing is authoritative. If Intervals reports no
+ * pairing, the fallback accepts either the scheduled date or an earlier date:
+ * runners may complete a uniquely titled planned workout before its calendar
+ * date. In both cases it requires one active plan, one completed run on that
+ * activity date, and the exact title.
  */
 function findCompletedPlannedWorkout(
   activity: SourceActivity,
@@ -323,20 +326,20 @@ function findCompletedPlannedWorkout(
 
   const date = activityLocalDate(activity);
   if (!date) return null;
-  const plannedOnDate = active.filter(({ workout }) => workout.schedule.localDate === date);
   const runsOnDate = activities.filter((candidate) => isRunLike(candidate) && activityLocalDate(candidate) === date);
-  if (plannedOnDate.length !== 1 || runsOnDate.length !== 1) return null;
-  const planned = plannedOnDate[0].workout;
-  const titleMatches = [activity.displayActivityName, activity.rawActivityName, activity.name]
-    .some((title) => sameActivityTitle(title, planned.title));
-  return titleMatches ? plannedOnDate[0] : null;
+  if (runsOnDate.length !== 1) return null;
+
+  const titleMatched = active.filter(({ workout }) => workout.schedule.localDate >= date
+    && [activity.displayActivityName, activity.rawActivityName, activity.name]
+      .some((title) => sameActivityTitle(title, workout.title)));
+  return titleMatched.length === 1 ? titleMatched[0] : null;
 }
 
 /**
  * Supplies only the canonical planned type for an unsaved completed run. A direct
  * Intervals pairing is authoritative. When Intervals explicitly has no pairing,
- * the fallback requires one active plan, one completed run on that date, and the
- * exact planned title; it never persists or reclassifies the activity.
+ * the fallback requires one active, exact-title plan and one completed run on
+ * its scheduled date or earlier; it never persists or reclassifies the activity.
  */
 export function getPlannedWorkoutSessionTypeSuggestion(
   activity: SourceActivity,
