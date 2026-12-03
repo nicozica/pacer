@@ -26,6 +26,7 @@
     "auth:garmin": "ts-node --transpile-only src/auth/login.ts garmin",
     "capture": "ts-node --transpile-only src/capture/runner.ts",
     "test:publish-attempts": "ts-node --transpile-only src/session/publish-attempt-regression-cli.ts",
+    "test:publication-verification": "ts-node --transpile-only src/session/publication-verification-regression-cli.ts",
     "test:next-run-publication": "ts-node --transpile-only src/session/next-run-distance-regression-cli.ts",
     "test:weekly-summary-privacy": "ts-node --transpile-only src/session/weekly-summary-privacy-regression-cli.ts",
     "test:planned-session-type": "ts-node --transpile-only src/session/planned-session-type-regression-cli.ts",

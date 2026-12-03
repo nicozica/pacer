@@ -67,55 +67,10 @@ echo "[$(date '+%Y-%m-%d %H:%M:%S')] Syncing dist/ to target..."
 rsync -avz --delete dist/ "$RUN_SITE_DEPLOY_TARGET"
 echo "PACER_PUBLISH_DEPLOY_OK=1"
 
-derive_latest_session_slug() {
-  node - "$PACER_REPO/storage/json/cms/latest-session.json" <<'NODE'
-const fs = require('node:fs');
-
-const filePath = process.argv[2];
-const snapshot = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-
-function normalizeSessionTypeTitle(value) {
-  return String(value ?? '').trim();
-}
-
-function isGenericStravaTitle(title) {
-  const normalized = String(title ?? '').trim();
-  if (!normalized) return true;
-
-  return /^(morning|evening|lunch|afternoon|night|midday)\s+run$/i.test(normalized)
-    || /^run$/i.test(normalized);
-}
-
-function selectEditorialSessionTitle(sourceTitle, sessionType) {
-  const normalizedTitle = String(sourceTitle ?? '').trim();
-  const normalizedSessionType = normalizeSessionTypeTitle(sessionType);
-
-  if (normalizedTitle && !isGenericStravaTitle(normalizedTitle)) {
-    return normalizedTitle;
-  }
-
-  if (normalizedSessionType) {
-    return normalizedSessionType;
-  }
-
-  return normalizedTitle || 'Run';
-}
-
-function slugifySegment(value) {
-  return String(value ?? '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .replace(/-{2,}/g, '-');
-}
-
-const title = selectEditorialSessionTitle(snapshot.title, snapshot.manual?.sessionType);
-const slug = `${snapshot.sessionDate}-${slugifySegment(title) || 'session'}`;
-
-process.stdout.write(slug);
-NODE
+derive_expected_session_path() {
+  node "$PACER_REPO/scripts/derive-published-session-path.cjs" \
+    "$RUN_REPO/dist/index.html" \
+    "$PACER_REPO/storage/json/cms/latest-session.json"
 }
 
 verify_origin_deploy() {
@@ -131,6 +86,11 @@ verify_origin_deploy() {
 
   if ! ssh "$RUN_SITE_DEPLOY_HOST" "grep -Fq '$expected_session_path' '$remote_home_file'"; then
     echo "Origin verification failed: homepage does not reference $expected_session_path"
+    return 1
+  fi
+
+  if ! ssh "$RUN_SITE_DEPLOY_HOST" "grep -Fq 'canonical\" href=\"${RUN_SITE_PUBLIC_URL%/}${expected_session_path%/}' '$remote_session_file'"; then
+    echo "Origin verification failed: session page does not declare its expected canonical URL"
     return 1
   fi
 
@@ -155,6 +115,11 @@ verify_public_site() {
     return 1
   fi
 
+  if ! grep -Fq "canonical\" href=\"${public_root}${expected_session_path%/}" <<<"$session_html"; then
+    echo "Public verification failed: session page does not declare its expected canonical URL"
+    return 1
+  fi
+
   home_html="$(curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' "$public_home_url")" || {
     echo "Public verification failed: could not fetch $public_home_url"
     return 1
@@ -168,8 +133,7 @@ verify_public_site() {
   return 0
 }
 
-expected_session_slug="$(derive_latest_session_slug)"
-expected_session_path="/sessions/${expected_session_slug}/"
+expected_session_path="$(derive_expected_session_path)"
 
 echo "Expected latest session path: $expected_session_path"
 echo "PACER_PUBLISH_EXPECTED_SESSION_PATH=$expected_session_path"
