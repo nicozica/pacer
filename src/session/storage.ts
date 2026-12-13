@@ -330,6 +330,14 @@ function migrate(db: SqliteDatabase): void {
 
   if (currentVersion < 3) {
     const migrationV3 = db.transaction(() => {
+      if (!columnExists(db, 'sessions', 'publication_slug')) db.exec('ALTER TABLE sessions ADD COLUMN publication_slug TEXT;');
+      db.pragma('user_version = 3');
+    });
+    migrationV3();
+  }
+
+  if (currentVersion < 3) {
+    const migrationV3 = db.transaction(() => {
       if (!columnExists(db, 'sessions', 'start_date_local')) {
         db.exec(`
           ALTER TABLE sessions ADD COLUMN start_date_local TEXT;
