@@ -75,6 +75,7 @@ export interface SessionCoreRecord {
   createdAt: string;
   updatedAt: string;
   publishedAt: string | null;
+  publicationSlug?: string | null;
 }
 
 export interface StoredSession {
@@ -180,6 +181,7 @@ export interface SessionExportLatest {
   sessionDate: string;
   startDateLocal: string | null;
   title: string;
+  publicationSlug?: string | null;
   rawActivityName?: string | null;
   displayActivityName?: string | null;
   workoutCode?: string | null;

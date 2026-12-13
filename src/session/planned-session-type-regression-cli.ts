@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { getPlannedWorkoutSessionTypeSuggestion } from './service';
+import { getCanonicalCompletedActivityTitle, getPlannedWorkoutSessionTypeSuggestion } from './service';
 import type { SourceActivity } from './source';
 import type { StoredFutureWorkout } from './storage';
 
@@ -42,6 +42,11 @@ assert.equal(
   getPlannedWorkoutSessionTypeSuggestion(activity({ pairedEventId: 155791277, name: 'Run', rawActivityName: 'Run', displayActivityName: 'Run' }), [completed], [workout()]),
   'Easy Run',
   'a verified Intervals pairing is authoritative even when the completed title is generic',
+);
+assert.equal(
+  getCanonicalCompletedActivityTitle(activity({ pairedEventId: 155791277, name: 'Long Run - Easy Weekend Enduranc', rawActivityName: 'Buenos Aires City - Long Run - Easy Weekend Enduranc', displayActivityName: 'Long Run - Easy Weekend Enduranc' }), [completed], [workout({ title: 'Long Run - Easy Weekend Endurance' })]),
+  'Long Run - Easy Weekend Endurance',
+  'a verified paired completion persists the canonical Pacer workout title, not a transient generated activity title',
 );
 assert.equal(
   getPlannedWorkoutSessionTypeSuggestion(activity({ name: 'Personal Run', rawActivityName: 'Personal Run', displayActivityName: 'Personal Run' }), [completed], [workout()]),

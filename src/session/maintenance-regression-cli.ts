@@ -46,6 +46,11 @@ async function main(): Promise<void> {
   assert.equal(store.updateStoredSessionNextRunTitle(nextRunTitleInput).applied, true);
   assert.equal(store.getStoredSessionBySourceActivityId(198651687)?.ai.nextRunTitle, 'Easy Run');
   assert.throws(() => store.updateStoredSessionNextRunTitle(nextRunTitleInput), /no longer matches/);
+  const titleInput = { sessionId:saved.core.id, sourceActivityId:198651687, sessionDate:'2026-10-18', expectedLapCount:3, expectedTitle:'Long Run', nextTitle:'Long Run Complete', publicationSlug:'2026-10-18-long-run' };
+  assert.deepEqual(store.updateStoredSessionTitle({ ...titleInput, dryRun:true }), { applied:false, oldTitle:'Long Run', newTitle:'Long Run Complete', publicationSlug:'2026-10-18-long-run' });
+  assert.equal(store.updateStoredSessionTitle(titleInput).applied, true);
+  const titleUpdated = store.getStoredSessionBySourceActivityId(198651687)!;
+  assert.equal(titleUpdated.core.title, 'Long Run Complete'); assert.equal(titleUpdated.core.publicationSlug, '2026-10-18-long-run'); assert.equal(titleUpdated.laps.length, 3); assert.deepEqual(titleUpdated.ai.signalParagraphs, nextFeedback.signalParagraphs);
 
   const remote = { id:145978255, external_id:'pacer:pacer-fw1-fixture', start_date_local:'2026-10-20T00:00:00', end_date_local:'2026-10-21T00:00:00', calendar_id:1, category:'WORKOUT', type:'Run', name:'Easy Aerobic Run', description:'- Warm up 10m intensity=warmup', indoor:null, color:null, not_on_fitness_chart:false, show_as_note:false, show_on_ctl_line:false, for_week:false, target:null, carbs_used:null, carbs_per_hour:null, load_target:null, time_target:null, distance_target:null, training_availability:'NORMAL', max_training_time:null, can_train_sports:null, hide_from_athlete:false, tags:null, sub_type:null, attachments:null, workout_doc:{steps:[{text:'Warm up',intensity:'warmup',duration:600}] } };
   let puts = 0; let remoteName = remote.name;
