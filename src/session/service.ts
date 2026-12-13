@@ -349,6 +349,15 @@ export function getPlannedWorkoutSessionTypeSuggestion(
   return getCanonicalSessionType(findCompletedPlannedWorkout(activity, activities, workouts)?.workout.workoutType);
 }
 
+/** A verified Intervals pairing is authoritative for the completed session title. */
+export function getCanonicalCompletedActivityTitle(
+  activity: SourceActivity,
+  activities: SourceActivity[],
+  workouts: StoredFutureWorkout[],
+): string {
+  return findCompletedPlannedWorkout(activity, activities, workouts)?.workout.title ?? getActivityTitle(activity);
+}
+
 function completedPlannedWorkoutIds(activities: SourceActivity[], workouts: StoredFutureWorkout[]): Set<string> {
   const completed = new Set<string>();
   for (const activity of activities) {
@@ -864,6 +873,7 @@ function buildLatestExport(session: StoredSession, sourceActivity: SourceActivit
     sessionDate: session.core.sessionDate,
     startDateLocal: session.core.startDateLocal,
     title: session.core.title,
+    publicationSlug: session.core.publicationSlug ?? null,
     rawActivityName: sourceActivity ? getActivityRawName(sourceActivity) : null,
     displayActivityName: sourceActivity ? getActivityTitle(sourceActivity) : session.core.title,
     workoutCode: sourceActivity ? getActivityWorkoutCode(sourceActivity) : null,
@@ -1007,10 +1017,10 @@ function buildCurrentPublicNextRun(
 /** Rewrites only the public next-run snapshot; completed-session exports and historical metrics are untouched. */
 export function refreshPublicNextRunSnapshot(expectedWorkoutId?: string): SessionExportNextRun {
   initSessionStore();
+  const workouts = listStoredFutureWorkouts();
   const publishedSessions = listPublishedSessions();
   const latestSession = publishedSessions[0];
   if (!latestSession) throw new Error('A published completed session is required before refreshing the public Next Run.');
-  const workouts = listStoredFutureWorkouts();
   const activities = readActivityBundle()?.activities ?? [];
   const timezone = workouts[0]?.workout.schedule.timezone ?? 'UTC';
   const workout = selectPublicNextWorkout(workouts, localToday(timezone), activities);
@@ -1440,6 +1450,7 @@ export async function saveSession(input: SaveSessionInput, options: SaveSessionO
     });
   }
   initSessionStore();
+  const workouts = listStoredFutureWorkouts();
   const matchedSession = findStoredSessionForActivity(activity);
   const existing = matchedSession.session && matchedSession.matchedBy === 'fingerprint'
     ? reassignSessionSourceActivityId(matchedSession.session.core.id, bundle.source, input.sourceActivityId)
@@ -1466,7 +1477,7 @@ export async function saveSession(input: SaveSessionInput, options: SaveSessionO
     core: {
       sessionDate,
       startDateLocal: activity.start_date_local || activity.start_date || null,
-      title: getActivityTitle(activity),
+      title: getCanonicalCompletedActivityTitle(activity, bundle.activities, workouts),
       sport: getActivityType(activity),
       source: bundle.source,
       sourceActivityId: input.sourceActivityId,

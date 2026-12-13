@@ -122,6 +122,11 @@ export interface StoredSessionNextRunTitleUpdateInput {
   dryRun?: boolean;
 }
 
+export interface StoredSessionTitleUpdateInput {
+  sessionId: number; sourceActivityId: number; sessionDate: string; expectedLapCount: number;
+  expectedTitle: string; nextTitle: string; publicationSlug: string; dryRun?: boolean;
+}
+
 let database: SqliteDatabase | null = null;
 
 function columnExists(db: SqliteDatabase, tableName: string, columnName: string): boolean {
@@ -312,12 +317,23 @@ function migrate(db: SqliteDatabase): void {
           CREATE INDEX IF NOT EXISTS idx_sessions_published_at ON sessions(published_at DESC, session_date DESC, id DESC);
         `);
       }
+      if (!columnExists(db, 'sessions', 'publication_slug')) {
+        db.exec('ALTER TABLE sessions ADD COLUMN publication_slug TEXT;');
+      }
 
       backfillLegacyPublishedSessions(db);
       db.pragma('user_version = 2');
     });
 
     migrationV2();
+  }
+
+  if (currentVersion < 3) {
+    const migrationV3 = db.transaction(() => {
+      if (!columnExists(db, 'sessions', 'publication_slug')) db.exec('ALTER TABLE sessions ADD COLUMN publication_slug TEXT;');
+      db.pragma('user_version = 3');
+    });
+    migrationV3();
   }
 
   if (currentVersion < 3) {
@@ -646,6 +662,7 @@ function mapCoreRow(row: Record<string, unknown>): SessionCoreRecord {
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
     publishedAt: typeof row.published_at === 'string' ? row.published_at : null,
+    publicationSlug: typeof row.publication_slug === 'string' ? row.publication_slug : null,
   };
 }
 
@@ -1462,6 +1479,21 @@ export function updateStoredSessionNextRunTitle(input: StoredSessionNextRunTitle
     return { applied: true, oldTitle, newTitle };
   });
   return run();
+}
+
+/** Explicit maintenance-only title correction. Session analysis, metrics, laps, and publication identity remain intact. */
+export function updateStoredSessionTitle(input: StoredSessionTitleUpdateInput): { applied: boolean; oldTitle: string; newTitle: string; publicationSlug: string } {
+  const db = getDatabase();
+  const run = db.transaction(() => {
+    const row = db.prepare(`SELECT s.id,s.source_activity_id,s.session_date,s.title,s.publication_slug,(SELECT COUNT(*) FROM session_laps WHERE session_id=s.id) AS lap_count FROM sessions s WHERE s.id=?`).get(input.sessionId) as Record<string, unknown> | undefined;
+    if (!row || Number(row.source_activity_id) !== input.sourceActivityId || String(row.session_date) !== input.sessionDate || Number(row.lap_count) !== input.expectedLapCount) throw new Error('Session identity or lap count no longer matches the expected session.');
+    const oldTitle = String(row.title); const newTitle = input.nextTitle.trim(); const publicationSlug = input.publicationSlug.trim();
+    if (oldTitle !== input.expectedTitle || !newTitle || !/^\d{4}-\d{2}-\d{2}-[a-z0-9-]+$/.test(publicationSlug) || row.publication_slug !== null) throw new Error('Session title or publication slug no longer matches the expected correction state.');
+    if (input.dryRun) return { applied: false, oldTitle, newTitle, publicationSlug };
+    const result = db.prepare('UPDATE sessions SET title=?, publication_slug=?, updated_at=? WHERE id=? AND title=? AND publication_slug IS NULL').run(newTitle, publicationSlug, new Date().toISOString(), input.sessionId, oldTitle);
+    if (result.changes !== 1) throw new Error('Session title changed during correction; no update was applied.');
+    return { applied: true, oldTitle, newTitle, publicationSlug };
+  }); return run();
 }
 
 export function approveStoredFutureWorkout(pacerWorkoutId: string, approvalNote: string | null = null): StoredFutureWorkout {

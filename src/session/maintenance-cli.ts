@@ -118,6 +118,11 @@ async function main(): Promise<void> {
     const result = store.updateStoredSessionNextRunTitle({ sessionId:Number(value(args,'--session-id')!),sourceActivityId:Number(value(args,'--source-activity-id')!),sessionDate:value(args,'--session-date')!,expectedLapCount:Number(value(args,'--lap-count')!),expectedNextRunTitle:value(args,'--expected-title')!,nextRunTitle:value(args,'--next-title')!,dryRun:mode==='dry-run' });
     console.log(JSON.stringify({ mode, result }, null, 2)); return;
   }
-  throw new Error('Commands: backup, session-feedback-inspect, intervals-activity-inspect, workout-rename, intervals-event-rename, intervals-activity-rename, session-feedback, session-next-run-title.');
+  if (command === 'session-title') {
+    const store = await import('./storage');
+    const result = store.updateStoredSessionTitle({ sessionId:Number(value(args,'--session-id')!), sourceActivityId:Number(value(args,'--source-activity-id')!), sessionDate:value(args,'--session-date')!, expectedLapCount:Number(value(args,'--lap-count')!), expectedTitle:value(args,'--expected-title')!, nextTitle:value(args,'--next-title')!, publicationSlug:value(args,'--publication-slug')!, dryRun:mode==='dry-run' });
+    console.log(JSON.stringify({ mode, result }, null, 2)); return;
+  }
+  throw new Error('Commands: backup, session-feedback-inspect, intervals-activity-inspect, workout-rename, intervals-event-rename, intervals-activity-rename, session-feedback, session-next-run-title, session-title.');
 }
 main().catch((error) => { console.error(error.message); process.exitCode = 1; });
