@@ -75,6 +75,7 @@ export interface CompletedActivityRenameInput {
 const RUN_TYPES = new Set(['run', 'trailrun', 'virtualrun']);
 const GENERIC_RUN_TITLES = new Set(['run', 'running', 'morning run', 'afternoon run', 'evening run', 'night run', 'lunch run']);
 const DEMONSTRATED_GENERATED_CITY_PREFIX = 'Buenos Aires City - ';
+const DEMONSTRATED_GENERATED_WORKOUT_TITLE_LENGTH = 32;
 /** A calendar workout is date-only; a completed run must finish within 20% of its fully timed plan. */
 export const NULL_PAIR_FALLBACK_DURATION_TOLERANCE = 0.20;
 
@@ -102,6 +103,16 @@ function sourceActivityDate(activity: SourceActivity): string | null {
 
 function isRunningSourceActivity(activity: SourceActivity): boolean {
   return RUN_TYPES.has(normalizedSport(activity.sport_type || activity.type));
+}
+
+/**
+ * Intervals sometimes generates the demonstrated city-prefixed activity title
+ * with the calendar workout title limited to 32 characters. This remains an
+ * exact generated-title comparison, rather than a general prefix match.
+ */
+function isDemonstratedGeneratedCityTitle(activityTitle: string, workoutTitle: string): boolean {
+  return activityTitle === `${DEMONSTRATED_GENERATED_CITY_PREFIX}${workoutTitle}`
+    || activityTitle === `${DEMONSTRATED_GENERATED_CITY_PREFIX}${workoutTitle.slice(0, DEMONSTRATED_GENERATED_WORKOUT_TITLE_LENGTH)}`;
 }
 
 /** Returns null unless every planned step has an exact time duration. */
@@ -175,7 +186,7 @@ export function planCompletedActivityRename(
   if (activity.name !== input.expectedActivityTitle) return plan('expected_activity_title_mismatch', activity, workout, 'The activity title no longer matches the explicit expected current title.');
   if (activity.name === workout.title) return plan('already_correct', activity, workout, 'The activity already has the exact planned workout title.');
   const genericTitle = GENERIC_RUN_TITLES.has(activity.name.trim().toLowerCase());
-  const exactDemonstratedCityTitle = activity.name === `${DEMONSTRATED_GENERATED_CITY_PREFIX}${workout.title}`;
+  const exactDemonstratedCityTitle = isDemonstratedGeneratedCityTitle(activity.name, workout.title);
   if (!genericTitle && !exactDemonstratedCityTitle && !input.allowCustomTitle) {
     return plan('custom_activity_title', activity, workout, 'The current title is not a known generic running title, so its origin is uncertain.');
   }
