@@ -328,12 +328,12 @@ function migrate(db: SqliteDatabase): void {
     migrationV2();
   }
 
-  if (currentVersion < 3) {
-    const migrationV3 = db.transaction(() => {
+  if (currentVersion < 14) {
+    const migrationV14 = db.transaction(() => {
       if (!columnExists(db, 'sessions', 'publication_slug')) db.exec('ALTER TABLE sessions ADD COLUMN publication_slug TEXT;');
-      db.pragma('user_version = 3');
+      db.pragma('user_version = 14');
     });
-    migrationV3();
+    migrationV14();
   }
 
   if (currentVersion < 3) {
