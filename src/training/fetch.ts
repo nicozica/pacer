@@ -21,6 +21,23 @@ interface ActivitiesBundle {
   latest_activity_temp_stream: number[] | null;
 }
 
+function dateOf(activity: SourceActivity): string | null {
+  const value = activity.start_date_local || activity.start_date;
+  return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null;
+}
+
+/** A bounded refresh must not discard cached activities outside its requested window. */
+export function mergeBoundedActivities(existing: SourceActivity[], fetched: SourceActivity[], oldest?: string, newest?: string): SourceActivity[] {
+  const inWindow = (activity: SourceActivity): boolean => {
+    const date = dateOf(activity);
+    return date !== null && (!oldest || date >= oldest) && (!newest || date <= newest);
+  };
+  const retained = existing.filter((activity) => !inWindow(activity));
+  const byId = new Map<number, SourceActivity>();
+  for (const activity of [...retained, ...fetched]) if (typeof activity.id === 'number') byId.set(activity.id, activity);
+  return [...byId.values()].sort((left, right) => Date.parse(right.start_date) - Date.parse(left.start_date));
+}
+
 export interface FetchAndSaveActivitiesOptions extends TrainingFetchOptions {
   source?: TrainingSourceName;
 }
@@ -75,22 +92,29 @@ export async function fetchAndSaveActivities(options: FetchAndSaveActivitiesOpti
     latestActivityTempStream = extractTempStream(latestActivityStreams);
   }
 
+  const outputDir = path.join(config.storageDir, 'json');
+  ensureDir(outputDir);
+  const outputFile = path.join(outputDir, 'activities.latest.json');
+  const bounded = Boolean(options.oldest || options.newest);
+  let exportedActivities = activities;
+  if (bounded && fs.existsSync(outputFile)) {
+    try {
+      const previous = JSON.parse(fs.readFileSync(outputFile, 'utf8')) as Partial<ActivitiesBundle>;
+      if (Array.isArray(previous.activities)) exportedActivities = mergeBoundedActivities(previous.activities, activities, options.oldest, options.newest);
+    } catch { /* A malformed cache must not block a fresh bounded fetch. */ }
+  }
   const bundle: ActivitiesBundle = {
     fetched_at: new Date().toISOString(),
     source: source.bundleSource,
-    count: activities.length,
-    activities,
+    count: exportedActivities.length,
+    activities: exportedActivities,
     latest_activity_laps: latestActivityLaps,
     latest_activity_streams: latestActivityStreams,
     latest_activity_temp_stream: latestActivityTempStream,
   };
 
-  const outputDir = path.join(config.storageDir, 'json');
-  ensureDir(outputDir);
-
-  const outputFile = path.join(outputDir, 'activities.latest.json');
   fs.writeFileSync(outputFile, JSON.stringify(bundle, null, 2));
 
-  console.log(`${activities.length} activities saved to: ${outputFile}`);
+  console.log(`${exportedActivities.length} activities saved to: ${outputFile}`);
   await autoNameFetchedIntervalsActivities(activities);
 }
