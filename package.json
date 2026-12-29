@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^12.8.0",
+    "cities.json": "1.1.67",
     "dotenv": "^16.4.5",
     "fit-file-parser": "6.2.2"
   },

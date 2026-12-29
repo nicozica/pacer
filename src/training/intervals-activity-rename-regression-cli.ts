@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   const productionTitle = 'Long Run - Easy Weekend Endurance';
   assert.equal(productionTitle.length, 33);
   const productionWorkout = { ...workouts[0].workout, pacerWorkoutId: 'pacer-fw1-6739055c4d9bce117c85', title: productionTitle, lifecycle: { ...workouts[0].workout.lifecycle, intervalsEventId: '167634575' } };
-  const productionActivity = { ...activity(), id: 'i222083749', name: 'Buenos Aires City - Long Run - Easy Weekend Enduranc', start_date_local: '2026-12-10T06:00:00', paired_event_id: 167634575, strava_id: 'production-strava-id' };
+  const productionActivity = { ...activity(), id: 'i222083749', start_latlng: [-34.604, -58.382], name: 'Buenos Aires City - Long Run - Easy Weekend Enduranc', start_date_local: '2026-12-10T06:00:00', paired_event_id: 167634575, strava_id: 'production-strava-id' };
   const productionInput = { activityId: 222083749, plannedWorkoutId: productionWorkout.pacerWorkoutId, expectedActivityTitle: productionActivity.name, notBeforeLocalDate: '2026-10-23' };
   const productionPlan = planCompletedActivityRename(productionActivity, [{ workout: productionWorkout }], productionInput);
   assert.equal(productionPlan.decision, 'eligible');
@@ -49,6 +49,19 @@ async function main(): Promise<void> {
   assert.equal(planCompletedActivityRename({ ...productionActivity, name: `${productionActivity.name}!` }, [{ workout: productionWorkout }], { ...productionInput, expectedActivityTitle: `${productionActivity.name}!` }).decision, 'custom_activity_title', 'a longer city-prefixed custom title is not accepted');
   assert.equal(planCompletedActivityRename({ ...productionActivity, name: 'Buenos Aires City - Long Run - Easy Weekend Enduran' }, [{ workout: productionWorkout }], { ...productionInput, expectedActivityTitle: 'Buenos Aires City - Long Run - Easy Weekend Enduran' }).decision, 'custom_activity_title', 'a non-exact truncation is not accepted');
   assert.equal(planCompletedActivityRename({ ...productionActivity, paired_event_id: null }, [{ workout: productionWorkout }], productionInput).decision, 'missing_paired_event', 'the truncated generated title does not relax the paired-event requirement');
+
+  const checkLocation = (name: string, fields: Partial<IntervalsCompletedActivitySnapshot>) =>
+    planCompletedActivityRename({ ...productionActivity, start_latlng: undefined, ...fields, name },
+      [{ workout: productionWorkout }], { ...productionInput, expectedActivityTitle: name }).decision;
+  assert.equal(checkLocation(`São Paulo - ${productionTitle}`, { city: 'São Paulo' }), 'eligible');
+  assert.equal(checkLocation(`Salto - ${productionTitle.slice(0, 32)}`, { location_city: 'Salto' }), 'eligible');
+  assert.equal(checkLocation(`Salto - ${productionTitle}`, {}), 'custom_activity_title');
+  assert.equal(checkLocation(`Salto - ${productionTitle}`, { location_city: 'Madrid', start_latlng: [-34.292, -60.255] }), 'custom_activity_title');
+  assert.equal(checkLocation(`Salto - ${productionTitle}`, { source: 'UPLOAD', start_latlng: [-34.292, -60.255] }), 'custom_activity_title');
+  for (const name of [`Team - ${productionTitle}`, `Salto - Friends - ${productionTitle}`, `Salto - ${productionTitle.toLowerCase()}`,
+    `Salto -  ${productionTitle}`, `Salto - ${productionTitle} `, `Buenos Aires City - ${productionTitle}`]) {
+    assert.equal(checkLocation(name, { start_latlng: [-34.292, -60.255] }), 'custom_activity_title', name);
+  }
 
   let title = 'Run'; let puts = 0;
   const client = {

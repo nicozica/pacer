@@ -495,6 +495,14 @@ function getLatLngPointsFromPayload(streamPayload: SourceStreamPayload | null): 
   return points;
 }
 
+export function getStreamStartPoint(streams: SourceStreamPayload | null): [number, number] | undefined {
+  return getLatLngPointsFromPayload(streams)[0];
+}
+
+export function getCachedActivityStartPoint(activityId: number): [number, number] | undefined {
+  return getStreamStartPoint(readCachedActivityStreamPayload(activityId));
+}
+
 function encodePolylineCoordinate(value: number): string {
   let coordinate = value < 0 ? ~(value << 1) : value << 1;
   let output = '';

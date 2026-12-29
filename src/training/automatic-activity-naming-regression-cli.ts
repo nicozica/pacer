@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   let puts = 0;
   const titles = new Map<number,string>();
   const snapshots = new Map<number, Record<string, unknown>>();
-  const snapshot = (id:number) => ({ id:`i${id}`,name:titles.get(id) ?? 'Run',type:'Run',start_date_local:'2026-10-26T03:00:00',paired_event_id:146600000,strava_id:'123',moving_time:5400,...snapshots.get(id) });
+  const snapshot = (id:number) => ({ id:`i${id}`,source:'GARMIN_CONNECT',location_city:'Buenos Aires City',name:titles.get(id) ?? 'Run',type:'Run',start_date_local:'2026-10-26T03:00:00',paired_event_id:146600000,strava_id:'123',moving_time:5400,...snapshots.get(id) });
   const client = { get:async(id:number)=>snapshot(id), put:async(id:number,body:{name:string})=>{puts++;titles.set(id,body.name);return snapshot(id);} };
   const run = async (activities: SourceActivity[], availableWorkouts: StoredPlannedWorkoutForActivityRename[] = workouts) => processAutomaticActivityNaming(activities, availableWorkouts, client, new Set());
 
@@ -54,6 +54,41 @@ async function main(): Promise<void> {
   titles.set(29, `Buenos Aires City - ${planned.title}`); snapshots.set(29, { paired_event_id:null }); result = await run([source(29), source(30,'Ride','2026-10-23',{pairedEventId:146600000})]); assert.equal(result[0].outcome, 'skipped');
   titles.set(31, `Buenos Aires City - ${planned.title}`); snapshots.set(31, { paired_event_id:999 }); result = await run([source(31)]); assert.equal(result[0].outcome, 'skipped');
   assert.equal(puts, 3, 'all rejected fallback cases must avoid remote writes');
+
+  // Both confirmed Salto runs lack a city field. Exercise fresh and cached GPS
+  // independently, using the public city centre instead of private coordinates.
+  const salto = [-34.292, -60.255];
+  fs.mkdirSync(path.join(tempDir, 'json', 'streams'), { recursive: true });
+  fs.writeFileSync(path.join(tempDir, 'json', 'streams', '228362302.json'),
+    JSON.stringify({ latlng: { data: [salto[0]], data2: [salto[1]] } }));
+  for (const [id, date, event, title] of [
+    [228362302, '2026-12-27', 173215611, 'Long Run - 10K'],
+    [229306132, '2026-12-29', 174252309, 'Easy Run - 45 min'],
+  ] as const) {
+    const workout = { ...planned, title, schedule: { ...planned.schedule, localDate: date },
+      lifecycle: { ...planned.lifecycle, intervalsEventId: String(event) } };
+    titles.set(id, `Salto - ${title}`);
+    snapshots.set(id, { location_city: null, paired_event_id: event, start_date_local: date + 'T07:00:00' });
+    const runActivity = source(id, 'Run', date, { start_latlng: id === 229306132 ? salto : undefined });
+    assert.equal((await run([runActivity], [{ workout }]))[0].outcome, 'renamed');
+    assert.equal(titles.get(id), title);
+    assert.equal((await run([runActivity], [{ workout }]))[0].outcome, 'already_correct');
+  }
+
+  const longTitle = 'Long Run - Easy Weekend Endurance';
+  const longWorkout = [{ workout: { ...planned, title: longTitle } }];
+  snapshots.set(40, { paired_event_id: null, location_city: null });
+  const unpaired = source(40, 'Run', '2026-10-26', { start_latlng: salto });
+  const previousPuts = puts;
+  for (const name of [`Salto - ${longTitle.slice(0, 32)}`, `Friends - ${longTitle}`, `Madrid - ${longTitle}`, `Salto - ${longTitle}!`]) {
+    titles.set(40, name);
+    assert.equal((await run([unpaired], longWorkout))[0].outcome, 'skipped');
+  }
+  titles.set(40, `Salto - ${longTitle}`);
+  assert.equal((await run([source(40)], longWorkout))[0].outcome, 'skipped');
+  assert.equal(puts, previousPuts);
+  assert.equal((await run([unpaired], longWorkout))[0].outcome, 'renamed');
+  assert.equal(titles.get(40), longTitle);
 
   // October 25 is permanently excluded from the fallback, even if refreshed later.
   const october25: StoredPlannedWorkoutForActivityRename = { workout: { ...planned, pacerWorkoutId:'pacer-fw1-aab401f14be48a6b4f1d', title:'Conversational Long Run + Pickup', schedule:{ ...planned.schedule, localDate:'2026-10-25' }, lifecycle:{ ...planned.lifecycle, intervalsEventId:'147756505' } } };

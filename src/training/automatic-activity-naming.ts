@@ -92,7 +92,7 @@ export async function processAutomaticActivityNaming(
       const fallbackSelected = fallbackCandidates.length === 1 ? fallbackCandidates[0].workout : null;
       const selected = pairedSelected ?? fallbackSelected;
       const input = selected ? {
-        activityId, plannedWorkoutId: selected.pacerWorkoutId, expectedActivityTitle: snapshot.name,
+        activityId, sourceActivity: activity, plannedWorkoutId: selected.pacerWorkoutId, expectedActivityTitle: snapshot.name,
         notBeforeLocalDate: pairedSelected ? AUTOMATIC_ACTIVITY_NAMING_NOT_BEFORE : NULL_PAIR_FALLBACK_NOT_BEFORE,
         ...(pairedSelected ? {} : { nullPairFallbackActivities: activities }),
       } : null;

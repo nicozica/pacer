@@ -1,5 +1,5 @@
 import { config } from '../config';
-import type { SourceActivity } from '../session/source';
+import { getCachedActivityStartPoint, type SourceActivity } from '../session/source';
 import type { FutureWorkoutProposal } from '../workouts/types';
 
 /** The small subset required for a name-only completed-activity update. */
@@ -12,6 +12,9 @@ export interface IntervalsCompletedActivitySnapshot {
   strava_id?: string | number | null;
   moving_time?: number | null;
   source?: string | null;
+  location_city?: string | null;
+  city?: string | null;
+  start_latlng?: number[];
   [key: string]: unknown;
 }
 
@@ -69,12 +72,14 @@ export interface CompletedActivityRenameInput {
   allowCustomTitle?: boolean;
   /** Internal automatic-only evidence for a strictly null-pair fallback. */
   nullPairFallbackActivities?: SourceActivity[];
+  /** Location evidence from the same Intervals list entry, retained for the pre-write check. */
+  sourceActivity?: SourceActivity;
   dryRun?: boolean;
 }
 
 const RUN_TYPES = new Set(['run', 'trailrun', 'virtualrun']);
 const GENERIC_RUN_TITLES = new Set(['run', 'running', 'morning run', 'afternoon run', 'evening run', 'night run', 'lunch run']);
-const DEMONSTRATED_GENERATED_CITY_PREFIX = 'Buenos Aires City - ';
+const MAX_CITY_DISTANCE_KM = 5;
 const DEMONSTRATED_GENERATED_WORKOUT_TITLE_LENGTH = 32;
 /** A calendar workout is date-only; a completed run must finish within 20% of its fully timed plan. */
 export const NULL_PAIR_FALLBACK_DURATION_TOLERANCE = 0.20;
@@ -105,14 +110,45 @@ function isRunningSourceActivity(activity: SourceActivity): boolean {
   return RUN_TYPES.has(normalizedSport(activity.sport_type || activity.type));
 }
 
-/**
- * Intervals sometimes generates the demonstrated city-prefixed activity title
- * with the calendar workout title limited to 32 characters. This remains an
- * exact generated-title comparison, rather than a general prefix match.
- */
-function isDemonstratedGeneratedCityTitle(activityTitle: string, workoutTitle: string): boolean {
-  return activityTitle === `${DEMONSTRATED_GENERATED_CITY_PREFIX}${workoutTitle}`
-    || activityTitle === `${DEMONSTRATED_GENERATED_CITY_PREFIX}${workoutTitle.slice(0, DEMONSTRATED_GENERATED_WORKOUT_TITLE_LENGTH)}`;
+/** GeoNames via cities.json (CC BY 4.0). Load only for plausible Garmin titles.
+ * A neighbourhood can be nearer than the municipality, so check the named
+ * place within a small radius instead of guessing from the nearest entry. */
+function matchesNearbyCity(prefix: string, point: number[] | undefined): boolean {
+  if (!Array.isArray(point)) return false;
+  const [lat, lon] = point;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+  const cities: typeof import('cities.json') = require('cities.json');
+  const withoutCitySuffix = prefix.endsWith(' City') ? prefix.slice(0, -5) : null;
+  const longitudeScale = Math.cos(lat * Math.PI / 180);
+  return cities.some(city => {
+    if (city.name !== prefix && city.name !== withoutCitySuffix) return false;
+    // Local equirectangular distance in kilometres.
+    return 111.2 * Math.hypot(lat - Number(city.lat), (lon - Number(city.lng)) * longitudeScale) <= MAX_CITY_DISTANCE_KM;
+  });
+}
+
+function isGeneratedLocationTitle(
+  activity: IntervalsCompletedActivitySnapshot,
+  workoutTitle: string,
+  input: CompletedActivityRenameInput,
+  allowTruncation: boolean,
+): boolean {
+  const separator = activity.name.indexOf(' - ');
+  if (separator <= 0) return false;
+  const prefix = activity.name.slice(0, separator);
+  const suffix = activity.name.slice(separator + 3);
+  if (!prefix.trim() || prefix !== prefix.trim()) return false;
+  const truncated = allowTruncation && suffix === workoutTitle.slice(0, DEMONSTRATED_GENERATED_WORKOUT_TITLE_LENGTH);
+  if (suffix !== workoutTitle && !truncated) return false;
+
+  const listed = input.sourceActivity;
+  if (listed && sourceActivityId(listed) !== input.activityId) return false;
+  const cities = [activity.location_city, activity.city, listed?.location_city].filter(city => city != null);
+  if (cities.length) return cities.every(city => city === prefix);
+
+  // Garmin provenance alone cannot distinguish a custom title from a generated one.
+  if (activity.source !== 'GARMIN_CONNECT') return false;
+  return matchesNearbyCity(prefix, activity.start_latlng ?? listed?.start_latlng ?? getCachedActivityStartPoint(input.activityId));
 }
 
 /** Returns null unless every planned step has an exact time duration. */
@@ -186,20 +222,20 @@ export function planCompletedActivityRename(
   if (activity.name !== input.expectedActivityTitle) return plan('expected_activity_title_mismatch', activity, workout, 'The activity title no longer matches the explicit expected current title.');
   if (activity.name === workout.title) return plan('already_correct', activity, workout, 'The activity already has the exact planned workout title.');
   const genericTitle = GENERIC_RUN_TITLES.has(activity.name.trim().toLowerCase());
-  const exactDemonstratedCityTitle = isDemonstratedGeneratedCityTitle(activity.name, workout.title);
-  if (!genericTitle && !exactDemonstratedCityTitle && !input.allowCustomTitle) {
-    return plan('custom_activity_title', activity, workout, 'The current title is not a known generic running title, so its origin is uncertain.');
+  const generatedTitle = isGeneratedLocationTitle(activity, workout.title, input, true);
+  if (!genericTitle && !generatedTitle && !input.allowCustomTitle) {
+    return plan('custom_activity_title', activity, workout, 'The title is neither generic nor an exact workout title with a verified location prefix.');
   }
   return plan('eligible', activity, workout, input.allowCustomTitle
     ? 'A manually confirmed exact-title override is scoped to this paired running activity.'
-    : exactDemonstratedCityTitle
-      ? 'The title exactly matches the demonstrated generated city-prefix pattern for this Pacer workout.'
+    : generatedTitle
+      ? 'The title exactly matches the verified location and generated title pattern for this Pacer workout.'
       : 'paired_event_id uniquely matches the approved, synced Pacer workout and the title is generic.');
 }
 
 /**
  * This is intentionally narrower than the paired-event route. It never accepts
- * generic titles: the exact demonstrated generated-title pattern is the proof
+ * generic titles: the full location-verified workout title is the proof
  * that lets a null pairing be treated as a recoverable Intervals omission.
  */
 export function planNullPairedEventActivityRename(
@@ -239,8 +275,8 @@ export function planNullPairedEventActivityRename(
   }
   if (activity.name !== input.expectedActivityTitle) return plan('expected_activity_title_mismatch', activity, workout, 'The activity title no longer matches the explicit expected current title.');
   if (activity.name === workout.title) return plan('already_correct', activity, workout, 'The activity already has the exact planned workout title.');
-  if (activity.name !== `${DEMONSTRATED_GENERATED_CITY_PREFIX}${workout.title}`) {
-    return plan('fallback_title_not_generated', activity, workout, 'The null-pair fallback requires the exact demonstrated generated city-prefix title; generic and custom titles are excluded.');
+  if (!isGeneratedLocationTitle(activity, workout.title, input, false)) {
+    return plan('fallback_title_not_generated', activity, workout, 'The null-pair fallback requires a verified location prefix and the full exact workout title.');
   }
   const plannedDuration = fullyTimedPlannedDurationSeconds(workout);
   const actualDuration = snapshotMovingTime(activity);

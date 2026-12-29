@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { config } from '../config';
 import type { SourceActivity, SourceLap, SourceStreamPayload } from '../session/source';
+import { getStreamStartPoint } from '../session/source';
 import { ensureDir } from '../utils/storage';
 import {
   TrainingFetchOptions,
@@ -116,5 +117,10 @@ export async function fetchAndSaveActivities(options: FetchAndSaveActivitiesOpti
   fs.writeFileSync(outputFile, JSON.stringify(bundle, null, 2));
 
   console.log(`${exportedActivities.length} activities saved to: ${outputFile}`);
-  await autoNameFetchedIntervalsActivities(activities);
+  // The newest stream may not yet be in the per-activity cache.
+  const start = getStreamStartPoint(latestActivityStreams);
+  await autoNameFetchedIntervalsActivities(activities.map(activity =>
+    start && activity.id === latestActivityId && !activity.start_latlng
+      ? { ...activity, start_latlng: start }
+      : activity));
 }
